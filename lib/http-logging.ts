@@ -1,0 +1,70 @@
+import { randomUUID } from "node:crypto";
+import { subscribe } from "node:diagnostics_channel";
+import { writeSync } from "node:fs";
+import { IncomingMessage, ServerResponse } from "node:http";
+
+type RequestEvent = { request: IncomingMessage; response: ServerResponse };
+type RequestSummary = { requestId: string; route: string; method: string; started: number };
+
+const requests = new WeakMap<ServerResponse, RequestSummary>();
+const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+const publicPaths = new Set(["/", "/sermons", "/yearly-verse", "/blog", "/api/youtube", "/icon.png", "/favicon.ico"]);
+let initialized = false;
+
+const isRequestEvent = (message: unknown): message is RequestEvent =>
+  typeof message === "object" && message !== null &&
+  "request" in message && message.request instanceof IncomingMessage &&
+  "response" in message && message.response instanceof ServerResponse;
+
+const routeName = (url: string | undefined): string => {
+  const path = url?.split("?", 1)[0] ?? "";
+  if (publicPaths.has(path)) return path;
+  if (/^\/blog\/[^/]+\/?$/.test(path)) return "/blog/[packageSlug]";
+  if (/^\/blog\/[^/]+\/[^/]+\/?$/.test(path)) return "/blog/[packageSlug]/[postSlug]";
+  if (path.startsWith("/_next/static/")) return "/_next/static/*";
+  if (path === "/_next/image") return "/_next/image";
+  return "other";
+};
+
+export const initializeHttpLogging = () => {
+  if (process.env.OBSERVABILITY_HTTP_LOGS !== "true" || initialized) return;
+  initialized = true;
+
+  subscribe("http.server.request.start", (message) => {
+    try {
+      if (!isRequestEvent(message)) return;
+      const requestId = randomUUID();
+      const method = message.request.method ?? "";
+      message.response.setHeader("X-Request-ID", requestId);
+      requests.set(message.response, {
+        requestId,
+        route: routeName(message.request.url),
+        method: methods.has(method) ? method : "OTHER",
+        started: performance.now(),
+      });
+    } catch {
+      // Observability must not interrupt the application response.
+    }
+  });
+
+  subscribe("http.server.response.finish", (message) => {
+    try {
+      if (!isRequestEvent(message)) return;
+      const summary = requests.get(message.response);
+      if (!summary) return;
+      requests.delete(message.response);
+      writeSync(1, JSON.stringify({
+        schema: "personal.observability.v1",
+        event: "http_request",
+        route: summary.route,
+        method: summary.method,
+        status: message.response.statusCode,
+        durationMs: Math.max(0, Math.round(performance.now() - summary.started)),
+        requestId: summary.requestId,
+        errorType: message.response.statusCode >= 500 ? "HttpServerError" : "none",
+      }) + "\n");
+    } catch {
+      // A closed log sink must not turn a completed response into a process crash.
+    }
+  });
+};

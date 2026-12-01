@@ -4,6 +4,8 @@ export const register = async () => {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { initializeErrorTracking } = await import("./lib/error-tracking");
     initializeErrorTracking();
+    const { initializeHttpLogging } = await import("./lib/http-logging");
+    initializeHttpLogging();
   }
 };
 
