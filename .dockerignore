@@ -11,3 +11,16 @@ out
 *.log
 *.tsbuildinfo
 .DS_Store
+
+# Not needed by the build; ignoring them means editing them never busts the
+# `COPY . .` layer and forces a full `next build`.
+.github
+.husky
+.agents
+.claude
+docs
+tests
+*.md
+Dockerfile.public
+docker-compose*.yml
+.dockerignore
