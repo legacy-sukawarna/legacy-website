@@ -1,0 +1,6 @@
+services:
+  website:
+    environment:
+      OBSERVABILITY_HTTP_LOGS: "true"
+    labels:
+      observability.logs: "true"

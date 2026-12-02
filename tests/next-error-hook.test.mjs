@@ -39,33 +39,72 @@ test('production Next hook reports a failed route without changing its HTTP resp
   await symlink(join(root, 'node_modules'), join(fixture, 'node_modules'), 'dir');
   await copyFile(join(root, 'instrumentation.ts'), join(fixture, 'instrumentation.ts'));
   await copyFile(join(root, 'lib', 'error-tracking.ts'), join(fixture, 'lib', 'error-tracking.ts'));
+  await copyFile(join(root, 'lib', 'http-logging.ts'), join(fixture, 'lib', 'http-logging.ts'));
   await writeFile(join(fixture, 'package.json'), JSON.stringify({ private: true, dependencies: { next: '15.5.29', react: '18.2.0', 'react-dom': '18.2.0' } }));
   await writeFile(join(fixture, 'next.config.js'), 'module.exports = { experimental: { cpus: 1 } };');
   await writeFile(join(fixture, 'app', 'layout.js'), 'export default function Layout({children}) { return <html><body>{children}</body></html>; }');
+  await copyFile(join(root, 'app', 'icon.png'), join(fixture, 'app', 'icon.png'));
   await writeFile(join(fixture, 'app', 'page.js'), 'export default function Page() { return <p>fixture ready</p>; }');
   await writeFile(join(fixture, 'app', 'api', 'failure', 'route.js'), "export const dynamic = 'force-dynamic'; export async function POST() { throw new Error('private-original-error'); }");
   const env = { ...process.env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', SENTRY_DSN: '' };
   const cli = join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
   execFileSync(process.execPath, [cli, 'build'], { cwd: fixture, env, stdio: 'pipe', timeout: 90000 });
   child = spawn(process.execPath, [cli, 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
-    cwd: fixture, env: { ...env, SENTRY_DSN: `http://synthetic@127.0.0.1:${collectorPort}/1` }, stdio: 'pipe',
+    cwd: fixture, env: { ...env, OBSERVABILITY_HTTP_LOGS: 'true', SENTRY_DSN: `http://synthetic@127.0.0.1:${collectorPort}/1` }, stdio: 'pipe',
   });
-  child.stdout.resume();
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.resume();
   const origin = `http://127.0.0.1:${port}`;
+  for (let attempt = 0; attempt < 100 && !output.includes('Ready in '); attempt++) {
+    if (child.exitCode !== null) break;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  assert.ok(output.includes('Ready in '), 'Next must finish instrumentation registration before request checks');
   let healthy = false;
+  let firstRequestId;
   for (let attempt = 0; attempt < 80; attempt++) {
-    try { if ((await fetch(origin)).status === 200) { healthy = true; break; } } catch {}
+    try {
+      const probe = await fetch(origin);
+      await probe.text();
+      if (probe.status === 200) { healthy = true; firstRequestId = probe.headers.get('x-request-id'); break; }
+    } catch {}
     if (child.exitCode !== null) break;
     await new Promise((done) => setTimeout(done, 100));
   }
   assert.ok(healthy, 'fixture must become ready');
+  assert.match(firstRequestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.equal(envelopes.length, 0);
+  const health = await fetch(origin + '/icon.png?token=private-query', { method: 'HEAD', headers: { 'X-Request-ID': 'private-caller-id' } });
+  assert.equal(health.status, 200);
+  assert.ok(health.headers.get('content-type')?.startsWith('image/png'));
+  assert.match(health.headers.get('x-request-id'), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   const response = await fetch(origin + '/api/failure?token=private-query', {
     method: 'POST', headers: { Cookie: 'private-cookie', Authorization: 'Bearer private-auth', 'X-Request-ID': 'private-caller-id' }, body: 'private-body',
   });
   assert.equal(response.status, 500);
-  assert.equal((await fetch(origin)).status, 200);
+  assert.match(response.headers.get('x-request-id') ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  await response.text();
+  const recovered = await fetch(origin);
+  assert.equal(recovered.status, 200);
+  assert.match(recovered.headers.get('x-request-id'), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notEqual(recovered.headers.get('x-request-id'), firstRequestId, 'cached page responses need independent request IDs');
+  await recovered.text();
+  const missing = await fetch(origin + '/private-missing?token=private-query');
+  assert.equal(missing.status, 404);
+  await missing.text();
+  const summaries = () => output.split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
+  for (let attempt = 0; attempt < 100 && !summaries().some((entry) => entry.requestId === missing.headers.get('x-request-id')); attempt++) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  for (const [result, status, errorType, route] of [[health, 200, 'none', '/icon.png'], [response, 500, 'HttpServerError', 'other'], [missing, 404, 'none', 'other']]) {
+    const matches = summaries().filter((entry) => entry.requestId === result.headers.get('x-request-id'));
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].status, status);
+    assert.equal(matches[0].route, route);
+    assert.equal(matches[0].errorType, errorType);
+  }
+  assert.ok(!JSON.stringify(summaries()).includes('private-'));
   assert.equal(envelopes.length, 1);
   assert.ok(!envelopes[0].includes('private-'));
   const event = JSON.parse(envelopes[0].trim().split('\n').at(-1));
