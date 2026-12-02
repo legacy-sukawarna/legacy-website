@@ -3,6 +3,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 import { isLegacyPrivatePath } from "@/lib/public-site-guard";
 
 export async function middleware(request: NextRequest) {
+  if (request.nextUrl.pathname === "/api/metrics") return NextResponse.next();
   const response = await updateSession(request);
 
   if (

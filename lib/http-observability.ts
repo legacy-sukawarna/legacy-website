@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
 import { IncomingMessage, ServerResponse } from "node:http";
+import { recordHttpMetrics } from "./http-metrics.ts";
 
 type RequestEvent = { request: IncomingMessage; response: ServerResponse };
-type RequestSummary = { requestId: string; route: string; method: string; started: number };
+type RequestSummary = { requestId?: string; route: string; method: string; started: number };
 
 const requests = new WeakMap<ServerResponse, RequestSummary>();
 const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
@@ -26,16 +27,19 @@ const routeName = (url: string | undefined): string => {
   return "other";
 };
 
-export const initializeHttpLogging = () => {
-  if (process.env.OBSERVABILITY_HTTP_LOGS !== "true" || initialized) return;
+export const initializeHttpObservability = () => {
+  const logsEnabled = process.env.OBSERVABILITY_HTTP_LOGS === "true";
+  const metricsEnabled = Boolean(process.env.METRICS_TOKEN?.trim());
+  if ((!logsEnabled && !metricsEnabled) || initialized) return;
   initialized = true;
 
   subscribe("http.server.request.start", (message) => {
     try {
       if (!isRequestEvent(message)) return;
-      const requestId = randomUUID();
+      if (message.request.url?.split("?", 1)[0] === "/api/metrics") return;
+      const requestId = logsEnabled ? randomUUID() : undefined;
       const method = message.request.method ?? "";
-      message.response.setHeader("X-Request-ID", requestId);
+      if (requestId) message.response.setHeader("X-Request-ID", requestId);
       requests.set(message.response, {
         requestId,
         route: routeName(message.request.url),
@@ -53,13 +57,16 @@ export const initializeHttpLogging = () => {
       const summary = requests.get(message.response);
       if (!summary) return;
       requests.delete(message.response);
+      const seconds = Math.max(0, (performance.now() - summary.started) / 1000);
+      if (metricsEnabled) recordHttpMetrics(summary.route, summary.method, message.response.statusCode, seconds);
+      if (!summary.requestId) return;
       writeSync(1, JSON.stringify({
         schema: "personal.observability.v1",
         event: "http_request",
         route: summary.route,
         method: summary.method,
         status: message.response.statusCode,
-        durationMs: Math.max(0, Math.round(performance.now() - summary.started)),
+        durationMs: Math.round(seconds * 1000),
         requestId: summary.requestId,
         errorType: message.response.statusCode >= 500 ? "HttpServerError" : "none",
       }) + "\n");

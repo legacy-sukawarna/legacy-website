@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, copyFile, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { once } from 'node:events';
 
 const listen = async (server) => {
@@ -37,9 +37,10 @@ test('production Next hook reports a failed route without changing its HTTP resp
   await mkdir(join(fixture, 'lib'));
   await mkdir(join(fixture, 'app', 'api', 'failure'), { recursive: true });
   await symlink(join(root, 'node_modules'), join(fixture, 'node_modules'), 'dir');
-  await copyFile(join(root, 'instrumentation.ts'), join(fixture, 'instrumentation.ts'));
-  await copyFile(join(root, 'lib', 'error-tracking.ts'), join(fixture, 'lib', 'error-tracking.ts'));
-  await copyFile(join(root, 'lib', 'http-logging.ts'), join(fixture, 'lib', 'http-logging.ts'));
+  for (const file of ['instrumentation.ts', 'tsconfig.json', 'middleware.ts', 'lib/error-tracking.ts', 'lib/http-observability.ts', 'lib/http-metrics.ts', 'lib/public-site-guard.ts', 'lib/database.types.ts', 'lib/supabase/middleware.ts', 'app/api/metrics/route.ts']) {
+    await mkdir(dirname(join(fixture, file)), { recursive: true });
+    await copyFile(join(root, file), join(fixture, file));
+  }
   await writeFile(join(fixture, 'package.json'), JSON.stringify({ private: true, dependencies: { next: '15.5.29', react: '18.2.0', 'react-dom': '18.2.0' } }));
   await writeFile(join(fixture, 'next.config.js'), 'module.exports = { experimental: { cpus: 1 } };');
   await writeFile(join(fixture, 'app', 'layout.js'), 'export default function Layout({children}) { return <html><body>{children}</body></html>; }');
@@ -50,7 +51,7 @@ test('production Next hook reports a failed route without changing its HTTP resp
   const cli = join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
   execFileSync(process.execPath, [cli, 'build'], { cwd: fixture, env, stdio: 'pipe', timeout: 90000 });
   child = spawn(process.execPath, [cli, 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
-    cwd: fixture, env: { ...env, OBSERVABILITY_HTTP_LOGS: 'true', SENTRY_DSN: `http://synthetic@127.0.0.1:${collectorPort}/1` }, stdio: 'pipe',
+    cwd: fixture, env: { ...env, OBSERVABILITY_HTTP_LOGS: 'true', METRICS_TOKEN: 'synthetic-metrics-token', SENTRY_DSN: `http://synthetic@127.0.0.1:${collectorPort}/1` }, stdio: 'pipe',
   });
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
@@ -80,7 +81,7 @@ test('production Next hook reports a failed route without changing its HTTP resp
   assert.ok(health.headers.get('content-type')?.startsWith('image/png'));
   assert.match(health.headers.get('x-request-id'), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   const response = await fetch(origin + '/api/failure?token=private-query', {
-    method: 'POST', headers: { Cookie: 'private-cookie', Authorization: 'Bearer private-auth', 'X-Request-ID': 'private-caller-id' }, body: 'private-body',
+    method: 'POST', headers: { Cookie: 'private-cookie', Authorization: 'Bearer private-auth', 'X-Request-ID': 'private-caller-id', 'X-Forwarded-For': '192.0.2.9' }, body: 'private-body',
   });
   assert.equal(response.status, 500);
   assert.match(response.headers.get('x-request-id') ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -105,6 +106,23 @@ test('production Next hook reports a failed route without changing its HTTP resp
     assert.equal(matches[0].errorType, errorType);
   }
   assert.ok(!JSON.stringify(summaries()).includes('private-'));
+  const metricsResponse = await fetch(origin + '/api/metrics', { headers: { Authorization: 'Bearer synthetic-metrics-token' } });
+  assert.equal(metricsResponse.status, 200, 'configured metrics must be available to an authorized scraper');
+  assert.match(metricsResponse.headers.get('content-type'), /^text\/plain;.*version=0\.0\.4/);
+  assert.equal(metricsResponse.headers.get('cache-control'), 'no-store');
+  const metricsText = await metricsResponse.text();
+  const samples = metricsText.split('\n');
+  const hasSample = (name, route, method, status) => samples.some((line) => line.startsWith(name + '{') && line.includes(`route="${route}"`) && line.includes(`method="${method}"`) && line.includes(`status="${status}"`) && line.endsWith(' 1'));
+  assert.ok(hasSample('legacy_website_http_requests_total', '/icon.png', 'HEAD', '200'), 'instrumentation and route bundles must share the actual health observation');
+  assert.ok(hasSample('legacy_website_http_requests_total', 'other', 'POST', '500'));
+  assert.ok(hasSample('legacy_website_http_request_duration_seconds_count', 'other', 'GET', '404'));
+  assert.ok(!/private-|synthetic-metrics-token|requestId=|process_|nodejs_|192\.0\.2\.9/.test(metricsText));
+  for (const headers of [{}, { Authorization: 'Bearer wrong' }]) {
+    const denied = await fetch(origin + '/api/metrics?token=synthetic-metrics-token', { headers });
+    assert.equal(denied.status, 401);
+    assert.equal(await denied.text(), 'Unauthorized');
+  }
+  assert.equal(await (await fetch(origin + '/api/metrics', { headers: { Authorization: 'Bearer synthetic-metrics-token' } })).text(), metricsText);
   assert.equal(envelopes.length, 1);
   assert.ok(!envelopes[0].includes('private-'));
   const event = JSON.parse(envelopes[0].trim().split('\n').at(-1));
