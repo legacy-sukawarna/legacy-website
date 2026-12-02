@@ -1,0 +1,11 @@
+services:
+  website:
+    networks:
+      legacy_website_metrics:
+        aliases: [legacy-website-production-metrics]
+        gw_priority: -1
+
+networks:
+  legacy_website_metrics:
+    external: true
+    name: legacy_website_metrics
