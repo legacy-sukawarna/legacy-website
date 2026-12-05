@@ -4,6 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile.public
       args:
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
         NEXT_PUBLIC_CONTENT_API_URL: ${NEXT_PUBLIC_CONTENT_API_URL:-http://content-api:3005}
         NEXT_PUBLIC_PUBLIC_SITE_ONLY: ${NEXT_PUBLIC_PUBLIC_SITE_ONLY:-true}
         NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://127.0.0.1:3120}

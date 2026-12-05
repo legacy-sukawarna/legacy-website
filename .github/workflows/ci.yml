@@ -33,8 +33,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install isolated browser test runtime
+        run: npx --no-install playwright install --with-deps chromium
+
       - name: Verify sanitized server errors
         run: npm run test:server-errors
 
       - name: Build
         run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: observability-application-proof
+          path: test-results/observability/
+          retention-days: 7
