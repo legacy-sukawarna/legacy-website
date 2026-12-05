@@ -11,7 +11,7 @@
     "release:minor": "standard-version --release-as minor",
     "release:major": "standard-version --release-as major",
     "prepare": "husky",
-    "test:server-errors": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test:server-errors": "node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs"
   },
   "config": {
     "commitizen": {

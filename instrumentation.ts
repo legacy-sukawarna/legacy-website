@@ -9,9 +9,10 @@ export const register = async () => {
   }
 };
 
-export const onRequestError: Instrumentation.onRequestError = async () => {
+export const onRequestError: Instrumentation.onRequestError = async (error) => {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { reportServerError } = await import("./lib/error-tracking");
-    await reportServerError();
+    const digest = typeof error === "object" && error !== null && "digest" in error && typeof error.digest === "string" ? error.digest : undefined;
+    await reportServerError(digest);
   }
 };
