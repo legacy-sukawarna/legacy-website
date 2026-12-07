@@ -12,7 +12,10 @@ export const sanitizeErrorEvent = (event: Sentry.ErrorEvent): Sentry.ErrorEvent 
   exception: {
     values: [{ type: "UnhandledApplicationError", value: "Unhandled application error" }],
   },
-  tags: { component: "public-site-server" },
+  tags: {
+    component: "public-site-server",
+    ...(typeof event.tags?.error_digest === "string" && /^[0-9]{1,16}$/.test(event.tags.error_digest) ? { error_digest: event.tags.error_digest } : {}),
+  },
 });
 
 export const initializeErrorTracking = () => {
@@ -22,6 +25,7 @@ export const initializeErrorTracking = () => {
     dsn,
     environment: process.env.NODE_ENV === "production" ? "production" : "development",
     defaultIntegrations: false,
+    integrations: [Sentry.onUncaughtExceptionIntegration(), Sentry.onUnhandledRejectionIntegration({ mode: "none" })],
     beforeSend: sanitizeErrorEvent,
     beforeBreadcrumb: () => null,
     maxBreadcrumbs: 0,
@@ -40,11 +44,12 @@ export const initializeErrorTracking = () => {
   });
 };
 
-export const reportServerError = async () => {
+export const reportServerError = async (digest?: string) => {
   if (!client) return;
   try {
     client.captureEvent({
       level: "error",
+      tags: { error_digest: digest },
       exception: {
         values: [{ type: "UnhandledApplicationError", value: "Unhandled application error" }],
       },
