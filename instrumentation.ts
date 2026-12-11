@@ -9,10 +9,23 @@ export const register = async () => {
   }
 };
 
-export const onRequestError: Instrumentation.onRequestError = async (error) => {
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { reportServerError } = await import("./lib/error-tracking");
-    const digest = typeof error === "object" && error !== null && "digest" in error && typeof error.digest === "string" ? error.digest : undefined;
-    await reportServerError(digest);
+    const [{ reportServerError }, { getActiveRequestContext }] = await Promise.all([
+      import("./lib/error-tracking"),
+      import("./lib/http-observability"),
+    ]);
+    const digest =
+      typeof error === "object" && error !== null && "digest" in error && typeof error.digest === "string"
+        ? error.digest
+        : undefined;
+    const active = getActiveRequestContext();
+    await reportServerError(error, {
+      digest,
+      requestId: active?.requestId,
+      route: context?.routePath || active?.route,
+      method: request?.method || active?.method,
+      mechanism: "http_handler",
+    });
   }
 };

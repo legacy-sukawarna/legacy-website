@@ -127,9 +127,14 @@ test('production Next hook reports a failed route without changing its HTTP resp
   assert.ok(!envelopes[0].includes('private-'));
   const event = JSON.parse(envelopes[0].trim().split('\n').at(-1));
   assert.equal(event.environment, 'production');
-  assert.deepEqual(event.exception.values, [{ type: 'UnhandledApplicationError', value: 'Unhandled application error' }]);
-  assert.deepEqual(event.tags, { component: 'public-site-server' });
-  for (const key of ['request', 'user', 'breadcrumbs', 'extra', 'contexts', 'release', 'server_name']) assert.equal(event[key], undefined);
+  assert.equal(event.exception.values[0].type, 'Error');
+  assert.match(event.exception.values[0].value, /^Error at /);
+  assert.ok(event.exception.values[0].stacktrace.frames.length > 0);
+  assert.equal(event.tags.component, 'public-site-server');
+  assert.equal(event.tags.mechanism, 'http_handler');
+  assert.equal(event.tags.method, 'POST');
+  assert.equal(event.tags.request_id, response.headers.get('x-request-id'));
+  for (const key of ['request', 'user', 'breadcrumbs', 'extra', 'contexts', 'server_name']) assert.equal(event[key], undefined);
   collector.closeAllConnections();
   await new Promise((done) => collector.close(done));
   const unavailable = await fetch(origin + '/api/failure', { method: 'POST' });

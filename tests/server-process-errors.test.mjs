@@ -6,9 +6,11 @@ import { createAppFixture, waitUntil } from "./next-app-fixture.mjs";
 
 const assertPrivate = ({ body, event }) => {
   assert.doesNotMatch(body, /PRIVATE_|private-query|private-cookie|private-auth/);
-  assert.deepEqual(event.exception.values, [{ type: "UnhandledApplicationError", value: "Unhandled application error" }]);
+  assert.ok(event.exception.values.length >= 1);
+  assert.ok(event.exception.values[0].stacktrace?.frames?.length > 0);
+  assert.notEqual(event.exception.values[0].value, "Unhandled application error");
   assert.equal(event.tags.component, "public-site-server");
-  for (const field of ["request", "user", "contexts", "extra", "breadcrumbs", "message", "release"]) assert.equal(event[field], undefined);
+  for (const field of ["request", "user", "contexts", "extra", "breadcrumbs", "message"]) assert.equal(event[field], undefined);
 };
 
 test("actual Next render/process failures report privately while preserving native process behavior", { timeout: 180000 }, async (t) => {
