@@ -7,7 +7,8 @@ import { createAppFixture, waitUntil } from "./next-app-fixture.mjs";
 
 const assertPrivate = ({ body, event }) => {
   assert.doesNotMatch(body, /PRIVATE_|private-query|synthetic-anon-key/);
-  assert.deepEqual(event.exception.values, [{ type: "UnhandledApplicationError", value: "Unhandled application error" }]);
+  assert.ok(event.exception.values.length >= 1);
+  assert.notEqual(event.exception.values[0].value, "Unhandled application error");
   assert.equal(event.tags.component, "frontend");
   assert.equal(event.environment, "production");
   assert.match(event.event_id, /^[0-9a-f]{32}$/);

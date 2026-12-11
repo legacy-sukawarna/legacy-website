@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
@@ -8,6 +9,7 @@ type RequestEvent = { request: IncomingMessage; response: ServerResponse };
 type RequestSummary = { requestId?: string; route: string; method: string; started: number };
 
 const requests = new WeakMap<ServerResponse, RequestSummary>();
+const activeRequestStore = new AsyncLocalStorage<{ requestId?: string; route: string; method: string }>();
 const methods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 const publicPaths = new Set(["/", "/sermons", "/yearly-verse", "/blog", "/api/youtube", "/icon.png", "/favicon.ico"]);
 let initialized = false;
@@ -17,7 +19,7 @@ const isRequestEvent = (message: unknown): message is RequestEvent =>
   "request" in message && message.request instanceof IncomingMessage &&
   "response" in message && message.response instanceof ServerResponse;
 
-const routeName = (url: string | undefined): string => {
+export const routeName = (url: string | undefined): string => {
   const path = url?.split("?", 1)[0] ?? "";
   if (publicPaths.has(path)) return path;
   if (/^\/blog\/[^/]+\/?$/.test(path)) return "/blog/[packageSlug]";
@@ -26,6 +28,8 @@ const routeName = (url: string | undefined): string => {
   if (path === "/_next/image") return "/_next/image";
   return "other";
 };
+
+export const getActiveRequestContext = () => activeRequestStore.getStore();
 
 export const initializeHttpObservability = () => {
   const logsEnabled = process.env.OBSERVABILITY_HTTP_LOGS === "true";
@@ -39,13 +43,17 @@ export const initializeHttpObservability = () => {
       if (message.request.url?.split("?", 1)[0] === "/api/metrics") return;
       const requestId = logsEnabled ? randomUUID() : undefined;
       const method = message.request.method ?? "";
+      const safeMethod = methods.has(method) ? method : "OTHER";
+      const route = routeName(message.request.url);
       if (requestId) message.response.setHeader("X-Request-ID", requestId);
-      requests.set(message.response, {
+      const summary = {
         requestId,
-        route: routeName(message.request.url),
-        method: methods.has(method) ? method : "OTHER",
+        route,
+        method: safeMethod,
         started: performance.now(),
-      });
+      };
+      requests.set(message.response, summary);
+      activeRequestStore.enterWith({ requestId, route, method: safeMethod });
     } catch {
       // Observability must not interrupt the application response.
     }
