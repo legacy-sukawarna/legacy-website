@@ -37,7 +37,7 @@ test('production Next hook reports a failed route without changing its HTTP resp
   await mkdir(join(fixture, 'lib'));
   await mkdir(join(fixture, 'app', 'api', 'failure'), { recursive: true });
   await symlink(join(root, 'node_modules'), join(fixture, 'node_modules'), 'dir');
-  for (const file of ['instrumentation.ts', 'tsconfig.json', 'middleware.ts', 'lib/error-tracking.ts', 'lib/http-observability.ts', 'lib/http-metrics.ts', 'lib/public-site-guard.ts', 'lib/database.types.ts', 'lib/supabase/middleware.ts', 'app/api/metrics/route.ts']) {
+  for (const file of ['instrumentation.ts', 'tsconfig.json', 'middleware.ts', 'lib/error-tracking.ts', 'lib/http-observability.ts', 'lib/http-metrics.ts', 'lib/public-site-guard.ts', 'lib/database.types.ts', 'lib/supabase/middleware.ts', 'lib/supabase/key.ts', 'app/api/metrics/route.ts']) {
     await mkdir(dirname(join(fixture, file)), { recursive: true });
     await copyFile(join(root, file), join(fixture, file));
   }
