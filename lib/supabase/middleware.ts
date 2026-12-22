@@ -1,6 +1,7 @@
 import { Database } from "@/lib/database.types";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
+import { supabaseKey } from "@/lib/supabase/key";
 
 export const updateSession = async (request: NextRequest) => {
   // This `try/catch` block is only here for the interactive tutorial.
@@ -15,7 +16,7 @@ export const updateSession = async (request: NextRequest) => {
 
     const supabase = createServerClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      supabaseKey,
       {
         cookies: {
           get(name: string) {
