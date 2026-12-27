@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
-import { getChannelVideos } from "@/lib/youtube";
+import { getChannelVideos, parseYouTubeLimit } from "@/lib/youtube";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const limit = Math.min(parseInt(searchParams.get("limit") ?? "5", 10), 12);
+  const limit = parseYouTubeLimit(searchParams.get("limit"), 5);
 
   const videos = await getChannelVideos(limit);
-  return NextResponse.json(videos);
+  return NextResponse.json(videos, {
+    headers: {
+      "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+    },
+  });
 }
