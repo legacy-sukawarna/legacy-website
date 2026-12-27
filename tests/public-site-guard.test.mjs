@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleMiddlewareRequest, isLegacyPrivatePath } from "../lib/public-site-guard.ts";
 
-const makeRequest = (pathWithQuery) => {
+const makeRequest = (pathWithQuery, method = "GET") => {
   const url = new URL(pathWithQuery, "https://sukawarna-legacy.web.id");
   return {
+    method,
     nextUrl: {
       pathname: url.pathname,
       clone() {
@@ -56,6 +57,7 @@ test("public-only middleware short-circuits without calling updateSession", asyn
     publicSiteOnly: true,
     next: () => ({ type: "next" }),
     redirect: (url) => ({ type: "redirect", url }),
+    methodNotAllowed: () => ({ type: "405" }),
     updateSession,
   });
   assert.deepEqual(publicResult, { type: "next" });
@@ -67,6 +69,7 @@ test("public-only middleware short-circuits without calling updateSession", asyn
       publicSiteOnly: true,
       next: () => ({ type: "next" }),
       redirect: (url) => ({ type: "redirect", url }),
+      methodNotAllowed: () => ({ type: "405" }),
       updateSession,
     },
   );
@@ -74,6 +77,32 @@ test("public-only middleware short-circuits without calling updateSession", asyn
     type: "redirect",
     url: { pathname: "/", search: "" },
   });
+  assert.equal(updateSessionCalls, 0);
+});
+
+test("public-only middleware rejects non-read-only methods with 405 before Next server actions run", async () => {
+  let updateSessionCalls = 0;
+  const updateSession = async () => {
+    updateSessionCalls += 1;
+    return { type: "session" };
+  };
+  const deps = {
+    publicSiteOnly: true,
+    next: () => ({ type: "next" }),
+    redirect: (url) => ({ type: "redirect", url }),
+    methodNotAllowed: () => ({ type: "405" }),
+    updateSession,
+  };
+
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    const result = await handleMiddlewareRequest(makeRequest("/", method), deps);
+    assert.deepEqual(result, { type: "405" }, `expected ${method} / to return 405`);
+  }
+
+  for (const method of ["GET", "HEAD", "OPTIONS"]) {
+    const result = await handleMiddlewareRequest(makeRequest("/", method), deps);
+    assert.deepEqual(result, { type: "next" }, `expected ${method} / to be allowed`);
+  }
   assert.equal(updateSessionCalls, 0);
 });
 
@@ -88,6 +117,7 @@ test("middleware delegates to updateSession when public-only mode is disabled an
     publicSiteOnly: true,
     next: () => ({ type: "next" }),
     redirect: (url) => ({ type: "redirect", url }),
+    methodNotAllowed: () => ({ type: "405" }),
     updateSession,
   });
   assert.deepEqual(metricsPublic, { type: "next" });
@@ -96,15 +126,17 @@ test("middleware delegates to updateSession when public-only mode is disabled an
     publicSiteOnly: false,
     next: () => ({ type: "next" }),
     redirect: (url) => ({ type: "redirect", url }),
+    methodNotAllowed: () => ({ type: "405" }),
     updateSession,
   });
   assert.deepEqual(metricsFull, { type: "next" });
   assert.equal(updateSessionCalls, 0);
 
-  const dashboardFull = await handleMiddlewareRequest(makeRequest("/dashboard"), {
+  const dashboardFull = await handleMiddlewareRequest(makeRequest("/dashboard", "POST"), {
     publicSiteOnly: false,
     next: () => ({ type: "next" }),
     redirect: (url) => ({ type: "redirect", url }),
+    methodNotAllowed: () => ({ type: "405" }),
     updateSession,
   });
   assert.deepEqual(dashboardFull, { type: "session" });

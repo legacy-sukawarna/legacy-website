@@ -1,6 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/providers/language-provider";
+import { formatLocalizedDate } from "@/lib/localized-date";
 
 type LocalizedDateProps = {
   value: string;
@@ -9,19 +10,11 @@ type LocalizedDateProps = {
 
 export const LocalizedDate = ({ value, month = "short" }: LocalizedDateProps) => {
   const { language } = useLanguage();
-  const date = new Date(value);
+  const formatted = formatLocalizedDate(value, language, month);
 
-  if (Number.isNaN(date.getTime())) {
+  if (!formatted) {
     return null;
   }
 
-  return (
-    <time dateTime={value}>
-      {date.toLocaleDateString(language === "id" ? "id-ID" : "en-US", {
-        year: "numeric",
-        month,
-        day: "numeric",
-      })}
-    </time>
-  );
+  return <time dateTime={value}>{formatted}</time>;
 };

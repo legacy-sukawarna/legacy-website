@@ -7,6 +7,11 @@ export async function middleware(request: NextRequest) {
     publicSiteOnly: process.env.NEXT_PUBLIC_PUBLIC_SITE_ONLY === "true",
     next: () => NextResponse.next(),
     redirect: (url) => NextResponse.redirect(url),
+    methodNotAllowed: () =>
+      new NextResponse("Method Not Allowed", {
+        status: 405,
+        headers: { Allow: "GET, HEAD, OPTIONS" },
+      }),
     updateSession,
   });
 }
