@@ -1,24 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
-import { isLegacyPrivatePath } from "@/lib/public-site-guard";
+import { handleMiddlewareRequest } from "@/lib/public-site-guard";
 
 export async function middleware(request: NextRequest) {
-  if (request.nextUrl.pathname === "/api/metrics") return NextResponse.next();
-  const response = await updateSession(request);
-
-  if (
-    process.env.NEXT_PUBLIC_PUBLIC_SITE_ONLY === "true" &&
-    isLegacyPrivatePath(request.nextUrl.pathname)
-  ) {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/";
-    redirectUrl.search = "";
-    const redirectResponse = NextResponse.redirect(redirectUrl);
-    response.cookies.getAll().forEach((cookie) => redirectResponse.cookies.set(cookie));
-    return redirectResponse;
-  }
-
-  return response;
+  return handleMiddlewareRequest(request, {
+    publicSiteOnly: process.env.NEXT_PUBLIC_PUBLIC_SITE_ONLY === "true",
+    next: () => NextResponse.next(),
+    redirect: (url) => NextResponse.redirect(url),
+    updateSession,
+  });
 }
 
 export const config = {
