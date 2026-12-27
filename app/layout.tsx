@@ -2,7 +2,6 @@
 import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
 import { ThemeProvider } from "next-themes";
-import { Analytics } from "@vercel/analytics/next";
 import { QueryProvider } from "@/providers/query-provider";
 import { LanguageProvider } from "@/providers/language-provider";
 import {
@@ -40,7 +39,6 @@ export default async function RootLayout({
             >
               <div className="min-h-[100dvh]">{children}</div>
               <Toaster />
-              <Analytics />
             </ThemeProvider>
           </LanguageProvider>
         </QueryProvider>

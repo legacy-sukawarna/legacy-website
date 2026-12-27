@@ -61,7 +61,7 @@ const editorialFallback = {
   image: "/assets/legacy-hero.png",
 };
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function Index() {
   const [fetchedVideos, editorialContent] = await Promise.all([
