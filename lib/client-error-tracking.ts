@@ -9,7 +9,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const NOISE_FETCH_RE = /^(?:Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|cancelled)$/i;
 const NOISE_ABORT_RE = /The operation was aborted|signal is aborted/i;
 const NOISE_RESIZE_RE = /^ResizeObserver loop/i;
-const EXTENSION_RE = /^(?:chrome-extension|moz-extension|safari-web-extension):\/\//i;
+const EXTENSION_RE =
+  /^(?:~\/|app:\/\/\/)?(?:chrome-extension|moz-extension|safari-web-extension|safari-extension|iabjs):\/\//i;
 
 const STRUCTURAL_PATTERNS: Array<{ re: RegExp; normalize?: string }> = [
   { re: /^Cannot read properties of (?:undefined|null) \(reading '[A-Za-z0-9_$]{1,40}'\)$/ },
