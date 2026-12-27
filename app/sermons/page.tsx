@@ -16,7 +16,7 @@ export const metadata = buildPageMetadata({
   path: "/sermons",
 });
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 const fallbackVideos: YouTubeVideo[] = siteConfig.sermons.map((sermon) => ({
   id: sermon.id,

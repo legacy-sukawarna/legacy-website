@@ -10,6 +10,7 @@ import type { YouTubeVideo } from "@/lib/youtube";
 
 const POLL_LIVE_MS = 60_000;    // 1 min when live
 const POLL_DEFAULT_MS = 300_000; // 5 min otherwise
+const VISIBILITY_REFETCH_THROTTLE_MS = 60_000;
 
 const getVideoWatchUrl = (video: YouTubeVideo) =>
   `https://www.youtube.com/watch?v=${video.id}`;
@@ -30,6 +31,7 @@ export function YoutubeRefreshSection({
 }: YoutubeRefreshSectionProps) {
   const [videos, setVideos] = useState<YouTubeVideo[]>(initialVideos);
   const intervalRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFetchAtRef = useRef<number>(Date.now());
 
   const featuredVideo = videos[0];
   const secondaryVideos = videos.slice(1);
@@ -39,6 +41,7 @@ export function YoutubeRefreshSection({
   const fetchVideos = async () => {
     // Don't poll when tab is hidden
     if (typeof document !== "undefined" && document.hidden) return;
+    lastFetchAtRef.current = Date.now();
     try {
       const res = await fetch(`/api/youtube?limit=${limit}`, { cache: "no-store" });
       if (!res.ok) return;
@@ -55,7 +58,11 @@ export function YoutubeRefreshSection({
     intervalRef.current = setInterval(fetchVideos, interval);
 
     const handleVisibility = () => {
-      if (!document.hidden) fetchVideos();
+      if (document.hidden) return;
+      if (Date.now() - lastFetchAtRef.current < VISIBILITY_REFETCH_THROTTLE_MS) {
+        return;
+      }
+      void fetchVideos();
     };
     document.addEventListener("visibilitychange", handleVisibility);
 

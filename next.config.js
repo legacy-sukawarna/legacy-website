@@ -1,11 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  poweredByHeader: false,
   images: {
-    domains: [
-      "lh3.googleusercontent.com",
-      "pwdcmawzdozifixwxuoq.supabase.co",
-      "cgmpmxqopvgyjxsrrgbd.supabase.co",
-      "i.playboard.app"
+    remotePatterns: [
+      { protocol: "https", hostname: "lh3.googleusercontent.com" },
+      { protocol: "https", hostname: "pwdcmawzdozifixwxuoq.supabase.co" },
+      { protocol: "https", hostname: "cgmpmxqopvgyjxsrrgbd.supabase.co" },
+      { protocol: "https", hostname: "i.playboard.app" },
     ],
   },
 };
